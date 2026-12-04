@@ -514,7 +514,7 @@ async function loadMe(){ME=null;if(DEMO){let id=null;try{id=sessionStorage.getIt
  const{data}=await sb.auth.getUser();if(data&&data.user){const{data:p}=await sb.from('profiles').select('*').eq('id',data.user.id).maybeSingle();ME=p||{id:data.user.id,email:data.user.email,role:'member',status:'pending'}}}
 function demoLogin(id){memStore.u=id;try{sessionStorage.setItem('hispo_demo_user',id)}catch(e){}}
 const isAdmin=()=>ME&&ME.role==='admin'&&ME.status==='active',isActive=()=>ME&&ME.status==='active';
-const cfg=k=>SET[k]||'';
+const RES_DEF=['instagram','tiktok','linkedin','don_url'];const cfg=k=>SET[k]||(RES_DEF.includes(k)&&typeof SEED!=='undefined'&&((SEED.settings||[]).find(x=>x.key===k)||{}).value)||'';
 async function loadSettings(){const r=await D.list('settings');SET={};r.forEach(x=>SET[x.key]=x.value)}
 async function saveSetting(key,value){if(DEMO){const v=local.s();const r=v.settings.find(x=>x.key===key);if(r)r.value=value;else v.settings.push({key,value});LS.set(v)}else{const{error}=await sb.from('settings').upsert({key,value});if(error)throw error}SET[key]=value}
 const errMsg=e=>{const m=String(e&&e.message||e);if(/Invalid login/i.test(m))return'E-mail ou mot de passe incorrect.';if(/already registered/i.test(m))return'Cet e-mail a déjà un compte.';if(/row-level security|permission/i.test(m))return'Tu n’as pas les droits pour cette action.';if(/Password should/i.test(m))return'Le mot de passe doit faire au moins 8 caractères.';if(/fetch|network/i.test(m))return'Connexion impossible, réessaie dans un instant.';return m};
