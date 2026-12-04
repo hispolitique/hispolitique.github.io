@@ -441,6 +441,23 @@ const remote={
  async upd(t,id,p,k='id'){const{data,error}=await sb.from(t).update(p).eq(k,id).select();if(error)throw error;return data&&data[0]},
  async del(t,id,k='id'){const{error}=await sb.from(t).delete().eq(k,id);if(error)throw error},
  async upload(f){const u=await resize(f);const blob=await(await fetch(u)).blob();const path=`${ME.id}/${uid()}.jpg`;const{error}=await sb.storage.from('media').upload(path,blob,{contentType:'image/jpeg'});if(error)throw error;return sb.storage.from('media').getPublicUrl(path).data.publicUrl}};
+/* Publications en ligne : stockées sur GitHub (data/posts.json + img/), écrites par la fonction Supabase publish-post.
+   Brouillons, propositions et textes à retravailler restent dans Supabase. */
+const GH={c:null,
+ async all(f){if(!this.c||f){try{const r=await fetch('/data/posts.json?v='+Math.floor(Date.now()/6e4));this.c=r.ok?(await r.json()).map(p=>({...p,_gh:1})):[]}catch(e){this.c=[]}}return this.c},
+ async call(body){const{data,error}=await sb.functions.invoke('publish-post',{body});if(error){let m=error.message;try{const j=await error.context.json();if(j&&j.error)m=j.error}catch(e){}throw new Error(m)}if(data&&data.error)throw new Error(data.error);return data},
+ put(p){this.c=(this.c||[]).filter(x=>x.id!==p.id);this.c.push({...p,_gh:1})},
+ out(id){this.c=(this.c||[]).filter(x=>x.id!==id)}};
+const ghFiltre=(l,o={})=>{if(o.eq)l=l.filter(x=>Object.entries(o.eq).every(([k,v])=>x[k]===v));if(o.order){const k=o.order,s=o.desc?-1:1;l=[...l].sort((a,b)=>a[k]==null?1:b[k]==null?-1:a[k]<b[k]?-s:a[k]>b[k]?s:0)}return l};
+const ghPropre=p=>{const r={...p};delete r._gh;return r};
+{const base={...remote};
+ remote.list=async(t,o={})=>{if(t!=='posts')return base.list(t,o);const g=await GH.all();let s=[];if(ME){try{s=await base.list(t,{eq:o.eq})}catch(e){}}const ids=new Set(g.map(x=>x.id));return ghFiltre([...g,...s.filter(x=>!ids.has(x.id))],o)};
+ remote.ins=async(t,row)=>{if(t!=='posts'||row.status!=='published')return base.ins(t,row);const p={...row,id:row.id||crypto.randomUUID(),created_at:row.created_at||new Date().toISOString()};const r=await GH.call({action:'upsert',post:p});GH.put(r.post);return r.post};
+ remote.upd=async(t,id,p,k='id')=>{if(t!=='posts'||k!=='id')return base.upd(t,id,p,k);const g=(await GH.all()).find(x=>x.id===id);
+  if(p.status==='published'){const ex=g?ghPropre(g):(await sb.from('posts').select('*').eq('id',id).maybeSingle()).data;if(!ex)throw new Error('Publication introuvable.');const r=await GH.call({action:'upsert',post:{...ex,...p,id},sb_id:g?null:id});GH.put(r.post);return r.post}
+  if(g){const{data,error}=await sb.from('posts').insert({...ghPropre(g),...p,id}).select();if(error)throw error;await GH.call({action:'delete',id});GH.out(id);return data&&data[0]}
+  return base.upd(t,id,p,k)};
+ remote.del=async(t,id,k='id')=>{if(t==='posts'&&k==='id'&&(await GH.all()).some(x=>x.id===id)){await GH.call({action:'delete',id});GH.out(id);return}return base.del(t,id,k)}}
 const D=DEMO?local:remote;
 function resize(f){return new Promise((ok,ko)=>{if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>15e6)return ko(new Error('Image PNG, JPG ou WebP de 15 Mo maximum.'));const i=new Image();i.onload=()=>{const m=1600,r=Math.min(1,m/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=i.width*r;c.height=i.height*r;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);ok(c.toDataURL('image/jpeg',.84))};i.onerror=()=>ko(new Error('Image illisible.'));i.src=URL.createObjectURL(f)})}
 
@@ -647,7 +664,7 @@ function bindEditeur(x,opts){const f=$('#f-post');if(!f)return;const ta=$('#e-b'
  f.onsubmit=async e=>{e.preventDefault();const statut=e.submitter?e.submitter.value:'draft';const d=Object.fromEntries(new FormData(f));if(d.cover_url&&!d.cover_credit.trim()&&statut!=='draft'){toast('Ajoute le crédit de la photo avant d’envoyer.',1);$('#e-cr').focus();return}
   const row={title:d.title.trim(),rubric:d.rubric,cover_style:d.cover_style,excerpt:d.excerpt.trim(),body:d.body,sources:d.sources,cover_url:d.cover_url,cover_credit:d.cover_credit,status:statut,year:d.year?+d.year:null};
   if(opts.admin){row.ig_url=d.ig_url;row.review_note=d.review_note;row.published_at=d.published_at?new Date(d.published_at+'T10:00:00Z').toISOString():null;if(statut==='published'&&!row.published_at)row.published_at=new Date().toISOString()}
-  try{if(x.id){await D.upd('posts',x.id,row)}else{row.slug=slugify(row.title)+'-'+uid().slice(0,5);row.author_id=ME.id;await D.ins('posts',row)}toast(statut==='published'?'Publication en ligne.':statut==='proposed'?'Envoyé au bureau.':statut==='rejected'?'Renvoyé avec ta note.':'Brouillon enregistré.');go(opts.admin?'/admin/publications':'/membre')}catch(er){toast(errMsg(er),1)}}}
+  try{if(x.id){await D.upd('posts',x.id,row)}else{row.slug=slugify(row.title)+'-'+uid().slice(0,5);row.author_id=ME.id;await D.ins('posts',row)}toast(statut==='published'?'Publication enregistrée : elle sera visible par tous d’ici une à deux minutes.':statut==='proposed'?'Envoyé au bureau.':statut==='rejected'?'Renvoyé avec ta note.':'Brouillon enregistré.');go(opts.admin?'/admin/publications':'/membre')}catch(er){toast(errMsg(er),1)}}}
 const POST_VIDE={title:'',rubric:'Actualité',cover_style:'nuit',excerpt:'',body:'',sources:'',cover_url:'',cover_credit:'',ig_url:'',review_note:''};
 
 /* ─── Espace membre ─── */
